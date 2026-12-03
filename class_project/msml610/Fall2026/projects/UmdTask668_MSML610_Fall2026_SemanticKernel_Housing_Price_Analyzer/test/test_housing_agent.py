@@ -30,6 +30,7 @@ from semantic_kernel.contents import (
 
 import housing_agent
 import housing_kernel
+import housing_models
 from housing_plugins import housing_plugin
 from housing_plugins.housing_plugin import HousingAnalysisPlugin
 
@@ -149,12 +150,13 @@ def _run(prompt: str, turns: list[Turn], loader=None, **kwargs):
 
 
 def test_agent_offers_only_existing_housing_functions():
-    """The model sees exactly the two existing plugin functions as tools."""
+    """The model sees exactly the three plugin functions as tools."""
     _, service = _run("Hello", [lambda history: "Hi."])
 
     assert service.offered_functions == [
         f"{PLUGIN}-compare_models",
         f"{PLUGIN}-dataset_summary",
+        f"{PLUGIN}-explain_models",
     ]
 
 
@@ -430,3 +432,127 @@ def test_run_agent_rejects_empty_prompt(prompt):
         asyncio.run(
             housing_agent.run_agent(prompt, service=ScriptedChatService([]))
         )
+
+
+def test_explain_models_matches_fitted_models():
+    """Coefficients and importances come from the models of train_models."""
+    X, y = _synthetic_data()
+    models, _ = housing_models.train_models(X, y)
+    plugin = HousingAnalysisPlugin(data_loader=_synthetic_data)
+
+    result = json.loads(plugin.explain_models())
+
+    linear = result["linear_regression"]
+    assert [c["feature"] for c in linear["coefficients"]] == list(X.columns)
+    assert [c["coefficient"] for c in linear["coefficients"]] == [
+        float(value) for value in models["Linear Regression"].coef_
+    ]
+    assert linear["intercept"] == float(
+        models["Linear Regression"].intercept_
+    )
+    forest = models["Random Forest"]
+    expected = dict(zip(forest.feature_names_in_, forest.feature_importances_))
+    importances = result["random_forest"]["feature_importances"]
+    assert {i["feature"]: i["importance"] for i in importances} == {
+        feature: float(value) for feature, value in expected.items()
+    }
+
+
+def test_explain_models_ranks_importances_from_highest():
+    plugin = HousingAnalysisPlugin(data_loader=_synthetic_data)
+
+    importances = json.loads(plugin.explain_models())["random_forest"][
+        "feature_importances"
+    ]
+
+    values = [i["importance"] for i in importances]
+    assert values == sorted(values, reverse=True)
+    assert [i["rank"] for i in importances] == list(range(1, 7))
+    # The synthetic price depends only on X1 and X3.
+    assert {i["feature"] for i in importances[:2]} == {"X1", "X3"}
+
+
+def test_explain_models_reports_uci_units():
+    """UCI features get units; the coefficient unit is target per feature."""
+
+    def uci_loader():
+        X, y = _synthetic_data()
+        X.columns = list(housing_plugin.UNITS)[:6]
+        return X, y.rename("Y house price of unit area")
+
+    plugin = HousingAnalysisPlugin(data_loader=uci_loader)
+
+    result = json.loads(plugin.explain_models())
+
+    assert result["target"]["unit"] == "10,000 New Taiwan Dollar per ping"
+    distance = result["linear_regression"]["coefficients"][2]
+    assert distance["feature"] == "X3 distance to the nearest MRT station"
+    assert distance["feature_unit"] == "meter"
+    assert distance["coefficient_unit"] == (
+        "10,000 New Taiwan Dollar per ping per meter"
+    )
+
+
+def test_explain_models_unknown_units_are_null():
+    plugin = HousingAnalysisPlugin(data_loader=_synthetic_data)
+
+    result = json.loads(plugin.explain_models())
+
+    assert result["target"] == {"name": "price", "unit": None}
+    coefficient = result["linear_regression"]["coefficients"][0]
+    assert coefficient["feature_unit"] is None
+    assert coefficient["coefficient_unit"] is None
+
+
+def test_explain_models_includes_interpretation_notes():
+    plugin = HousingAnalysisPlugin(data_loader=_synthetic_data)
+
+    notes = " ".join(json.loads(plugin.explain_models())["notes"])
+
+    assert "not directly comparable" in notes
+    assert "not that a feature causes price changes" in notes
+
+
+def test_explain_and_compare_share_one_training(monkeypatch):
+    """explain_models reuses the models trained for compare_models."""
+    trainings = []
+    original_train_models = housing_plugin.train_models
+
+    def counting_train_models(X, y):
+        trainings.append(1)
+        return original_train_models(X, y)
+
+    monkeypatch.setattr(housing_plugin, "train_models", counting_train_models)
+    plugin = HousingAnalysisPlugin(data_loader=_synthetic_data)
+    fresh = HousingAnalysisPlugin(data_loader=_synthetic_data)
+
+    plugin.explain_models()
+    comparison = plugin.compare_models()
+    plugin.explain_models()
+
+    assert len(trainings) == 1
+    # Training first through explain_models does not change compare_models.
+    # The parallel Random Forest can differ in the last bit between runs.
+    expected = json.loads(fresh.compare_models())
+    actual = json.loads(comparison)
+    assert actual.keys() == expected.keys()
+    for model, scores in expected.items():
+        assert actual[model] == pytest.approx(scores, rel=1e-12)
+
+
+def test_agent_invokes_explain_models():
+    def answer(history: ChatHistory) -> str:
+        result = json.loads(_tool_results(history)[-1])
+        top = result["random_forest"]["feature_importances"][0]
+        return f"The most important feature is {top['feature']}."
+
+    result, _ = _run(
+        "Which feature matters most?", [["explain_models"], answer]
+    )
+
+    assert result.trace.function_names == [f"{PLUGIN}.explain_models"]
+    assert result.trace.records[0].status == "ok"
+    assert result.answer in {
+        "The most important feature is X1.",
+        "The most important feature is X3.",
+    }

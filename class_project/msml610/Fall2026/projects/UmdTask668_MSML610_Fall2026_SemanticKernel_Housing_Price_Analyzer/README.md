@@ -170,14 +170,18 @@
 
 ### Semantic Kernel Plugin
 
-- `housing_plugins/housing_plugin.py` defines `HousingAnalysisPlugin` with two
+- `housing_plugins/housing_plugin.py` defines `HousingAnalysisPlugin` with three
   functions decorated with `@kernel_function`:
 
   | Kernel function   | Description                                         | Output (JSON)                                  |
   | ----------------- | --------------------------------------------------- | ---------------------------------------------- |
   | `dataset_summary` | Number of rows, feature names, target, missing values | `rows`, `features`, `target`, `missing_values` |
   | `compare_models`  | Trains both models and returns their test scores    | `MAE`, `RMSE`, `R2` for each model             |
+  | `explain_models`  | Linear Regression coefficients with units; Random Forest feature importances, ranked | `target`, `linear_regression`, `random_forest`, `notes` |
 
+- `explain_models` reuses the models trained for `compare_models`; its notes
+  state that raw coefficients are not comparable across units and that
+  importances do not show causation
 - Results are cached per plugin instance: the dataset is downloaded at most
   once and the models are trained at most once, however often the functions
   are called. Failed downloads are not cached
