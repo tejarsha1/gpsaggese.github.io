@@ -167,7 +167,7 @@ print("RUN_LIVE=", RUN_LIVE)
 
 # %%
 question = utils.EXAMPLE_QUESTIONS["dataset"]["question"]
-service, source = utils.example_cell3_2_create_service("dataset", RUN_LIVE)
+service, source = utils.example_cell4_1_create_service("dataset", RUN_LIVE)
 dataset_run = await housing_agent.run_agent(
     question, service=service, kernel=housing_kernel.create_kernel(plugin)
 )
@@ -186,7 +186,7 @@ display(utils.cell4_2_trace_frame(dataset_run.trace))
 
 # %%
 question = utils.EXAMPLE_QUESTIONS["models"]["question"]
-service, source = utils.example_cell3_2_create_service("models", RUN_LIVE)
+service, source = utils.example_cell4_1_create_service("models", RUN_LIVE)
 models_run = await housing_agent.run_agent(
     question, service=service, kernel=housing_kernel.create_kernel(plugin)
 )
@@ -204,7 +204,7 @@ display(utils.cell4_2_trace_frame(models_run.trace))
 
 # %%
 question = utils.EXAMPLE_QUESTIONS["features"]["question"]
-service, source = utils.example_cell3_2_create_service("features", RUN_LIVE)
+service, source = utils.example_cell4_1_create_service("features", RUN_LIVE)
 features_run = await housing_agent.run_agent(
     question, service=service, kernel=housing_kernel.create_kernel(plugin)
 )
@@ -306,6 +306,9 @@ display(
     pd.concat({"python": reference_scores, "plugin": plugin_scores}, axis=1)
     .round(6)
 )
+# Outcome: the Python and plugin columns show the same values.
+
+# %%
 # Compare with a relative tolerance of 1e-12, after aligning rows and columns.
 matches = np.allclose(
     plugin_scores.loc[reference_scores.index, reference_scores.columns],

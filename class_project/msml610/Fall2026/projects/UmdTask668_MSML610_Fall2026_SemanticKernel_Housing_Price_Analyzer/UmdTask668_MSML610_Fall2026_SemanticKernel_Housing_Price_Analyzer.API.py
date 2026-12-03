@@ -56,6 +56,35 @@ except ImportError:
     display = print  # type: ignore
 
 # %% [markdown]
+# ## Library Overview
+#
+# - **What problem it solves**: A language model does not run code itself,
+#   and it can misremember or miscalculate numbers. Semantic Kernel lets the
+#   model ask for Python functions to be called, runs them, and returns their
+#   results to the model.
+# - **Key abstraction**: the `Kernel`, which holds plugins. Each plugin is a
+#   group of functions that the model may call.
+# - **Mental model**:
+#
+# | Object | Description | Comments |
+# |--------|-------------|----------|
+# | `Kernel()` | Container for plugins | `kernel.plugins` lists what is registered |
+# | `@kernel_function` | Marks a method as callable by the model | The model sees its name, description, and parameters |
+# | `kernel.add_plugin(obj, plugin_name=...)` | Registers the kernel functions of an object | Here the plugin is `HousingAnalysis` |
+# | `await kernel.invoke(...)` | Calls one function directly | Returns a `FunctionResult`. No model is involved |
+# | `ChatCompletionAgent` | Agent that sends the conversation and the tools to a chat service | `get_response()` returns the answer and its thread |
+# | `FunctionChoiceBehavior.Auto()` | Lets the model choose which functions to call | The agent runs the calls and sends the results back |
+# | Filters | Hooks that run around each function call | Used here to record the execution trace |
+#
+# - **Key classes**:
+#   - `semantic_kernel.Kernel`
+#   - `semantic_kernel.functions.kernel_function`
+#   - `semantic_kernel.agents.ChatCompletionAgent`
+#   - `semantic_kernel.connectors.ai.function_choice_behavior.FunctionChoiceBehavior`
+#   - `semantic_kernel.connectors.ai.open_ai.OpenAIChatCompletion`, the chat
+#     service used for both Ollama and Groq
+
+# %% [markdown]
 # # Part 1: Kernel and Plugin
 #
 # - SK connects a language model to your own code.
@@ -202,9 +231,15 @@ print("loader.calls=", loader.calls)
 # A scripted model that first calls `compare_models`, then answers from its
 # result.
 service = utils.ScriptedChatService(
-    [["compare_models"], utils.cell3_2_answer_best_model]
+    [["compare_models"], utils.cell3_1_answer_best_model]
 )
 agent = housing_agent.create_agent(service, kernel)
+print("type(agent)=", type(agent).__name__)
+# Outcome: a `ChatCompletionAgent` that uses the scripted model and the
+# kernel with the `HousingAnalysis` plugin.
+
+# %%
+# Inspect how the agent lets the model call functions.
 behavior = agent.function_choice_behavior
 print("type(behavior)=", type(behavior).__name__)
 print("behavior.type_=", behavior.type_)
@@ -364,3 +399,16 @@ if RUN_LIVE:
 else:
     print("Skipped the live call: set RUN_LIVE = True to run it.")
 # Outcome: skipped by default, so the notebook stays offline and repeatable.
+
+# %% [markdown]
+# ## Summary: The Mental Model
+#
+# - The `Kernel` holds plugins, and the model knows each `@kernel_function`
+#   only by its name, description, and parameters.
+# - Kernel functions are ordinary Python code, so `kernel.invoke()` can test
+#   them before any model is involved.
+# - With `FunctionChoiceBehavior.Auto()`, the model only requests function
+#   calls. The agent runs them through the kernel and sends the results back
+#   until the model writes the final answer.
+# - Filters see every function call, so the trace shows which functions
+#   produced an answer and the answer's numbers can be checked against them.

@@ -257,7 +257,7 @@ class CountingLoader:
 # #############################################################################
 
 
-def cell3_2_answer_best_model(chat_history: ChatHistory) -> str:
+def cell3_1_answer_best_model(chat_history: ChatHistory) -> str:
     """
     Build the scripted final answer from the `compare_models` result.
 
@@ -418,11 +418,11 @@ def example_cell1_2_validation_frame(report: dict) -> pd.DataFrame:
 
 
 # #############################################################################
-# Example notebook: Cell 3.2
+# Example notebook: Cell 4.1
 # #############################################################################
 
 
-def example_cell3_2_create_service(
+def example_cell4_1_create_service(
     key: str, run_live: bool
 ) -> tuple[ChatCompletionClientBase, str]:
     """
