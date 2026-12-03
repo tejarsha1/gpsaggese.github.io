@@ -3,7 +3,8 @@ Tests for the labeled-metric check of agent answers.
 
 The answers in the `REAL_*` constants were produced by the agent in live
 runs (Groq `openai/gpt-oss-120b` and Ollama `qwen3:4b`); the tool results are
-the values returned by the plugin on the UCI dataset.
+the values returned by the plugin on the UCI dataset. The Groq answers that
+the example notebook replays are imported from the project utils.
 """
 
 import json
@@ -12,6 +13,10 @@ import pytest
 
 import housing_trace
 import housing_verify
+from UmdTask668_MSML610_Fall2026_SemanticKernel_Housing_Price_Analyzer_utils import (
+    REAL_GROQ_COMPARE,
+    REAL_GROQ_ROWS,
+)
 
 SUMMARY = {
     "rows": 414,
@@ -39,12 +44,6 @@ SCORES = {
     },
 }
 
-REAL_GROQ_ROWS = "The dataset contains **414 rows** and **6 features**."
-REAL_GROQ_COMPARE = (
-    "The Random Forest model has lower MAE (3.9652 vs 5.3054) and RMSE "
-    "(5.6705 vs 7.3148) and a higher R² (0.8083 vs 0.6811) on the test set, "
-    "so it performs better than Linear Regression."
-)
 REAL_GROQ_BOTH = """**Dataset overview**
 - Rows: 414
 - Features: X1 transaction date, X2 house age, X3 distance to the nearest MRT station, X4 number of convenience stores, X5 latitude, X6 longitude

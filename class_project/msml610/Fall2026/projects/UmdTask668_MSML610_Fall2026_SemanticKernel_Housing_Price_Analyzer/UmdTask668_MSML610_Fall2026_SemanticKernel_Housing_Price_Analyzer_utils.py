@@ -12,6 +12,7 @@ import UmdTask668_MSML610_Fall2026_SemanticKernel_Housing_Price_Analyzer_utils a
 
 import json
 import logging
+import re
 import urllib.request
 from collections.abc import Callable
 from typing import Any, ClassVar
@@ -300,16 +301,6 @@ def cell3_3_messages_frame(
     return pd.DataFrame(rows)
 
 
-async def cell3_3_thread_messages(thread: Any) -> list[ChatMessageContent]:
-    """
-    Return all the messages of an agent thread.
-
-    :param thread: thread returned by `agent.get_response()`
-    :return: messages, oldest first
-    """
-    return [message async for message in thread.get_messages()]
-
-
 # #############################################################################
 # Part 4: Execution traces
 # #############################################################################
@@ -362,3 +353,196 @@ def cell5_4_is_llm_available(config: housing_llm.LLMConfig) -> bool:
             return True
     except OSError:
         return False
+
+
+# #############################################################################
+# Example notebook: recorded answers
+# #############################################################################
+
+# Answers produced by Groq `openai/gpt-oss-120b` in live runs on the UCI
+# dataset. The offline replay returns them after the same function calls.
+REAL_GROQ_ROWS = "The dataset contains **414 rows** and **6 features**."
+REAL_GROQ_COMPARE = (
+    "The Random Forest model has lower MAE (3.9652 vs 5.3054) and RMSE "
+    "(5.6705 vs 7.3148) and a higher R² (0.8083 vs 0.6811) on the test set, "
+    "so it performs better than Linear Regression."
+)
+REAL_GROQ_FEATURES = (
+    "According to the Random Forest model, the feature with the greatest "
+    "effect on the predicted price is **X3 (distance to the nearest MRT "
+    "station)** (importance ≈ 0.5663). Random‑Forest importance reflects how "
+    "much the model relies on a feature, not a causal effect, and the "
+    "linear‑regression coefficients are not directly comparable because "
+    "they have different units."
+)
+EXAMPLE_QUESTIONS = {
+    "dataset": {
+        "question": "How many rows and features does the housing dataset have?",
+        "calls": [["dataset_summary"]],
+        "answer": REAL_GROQ_ROWS,
+    },
+    "models": {
+        "question": (
+            "Which model performs better on the test set, Linear Regression "
+            "or Random Forest?"
+        ),
+        "calls": [["compare_models"]],
+        "answer": REAL_GROQ_COMPARE,
+    },
+    "features": {
+        "question": "Which feature has the biggest effect on price?",
+        "calls": [["compare_models"], ["explain_models"]],
+        "answer": REAL_GROQ_FEATURES,
+    },
+}
+
+
+# #############################################################################
+# Example notebook: Cell 1.2
+# #############################################################################
+
+
+def example_cell1_2_validation_frame(report: dict) -> pd.DataFrame:
+    """
+    Flatten the report of `housing_data.validate_housing_data()`.
+
+    :param report: validation report, with nested dictionaries
+    :return: one row per entry, e.g., `duplicates: duplicate_records`
+    """
+    frame = pd.json_normalize(report, sep=": ").T.rename(columns={0: "value"})
+    # Shorten the per-feature labels so that pandas does not truncate them.
+    frame.index = frame.index.str.replace(
+        "missing_values: feature_missing: ", "missing: "
+    )
+    return frame
+
+
+# #############################################################################
+# Example notebook: Cell 3.2
+# #############################################################################
+
+
+def example_cell3_2_create_service(
+    key: str, run_live: bool
+) -> tuple[ChatCompletionClientBase, str]:
+    """
+    Return the chat service that answers one example question.
+
+    :param key: key of the question in `EXAMPLE_QUESTIONS`
+    :param run_live: use the model configured in `.env` instead of the
+        offline replay
+    :return: chat service and a label of where the answer comes from
+    :raises RuntimeError: if the live model cannot be reached
+    """
+    if run_live:
+        config = housing_llm.load_llm_config()
+        if not cell5_4_is_llm_available(config):
+            raise RuntimeError(f"No chat model is reachable: {config.provider}")
+        service = housing_llm.create_chat_service(config)
+        return service, f"live answer from {config.provider} {config.model}"
+    example = EXAMPLE_QUESTIONS[key]
+    answer = example["answer"]
+    turns = [*example["calls"], lambda chat_history: answer]
+    source = "recorded answer from a live Groq run (openai/gpt-oss-120b)"
+    return ScriptedChatService(turns), source
+
+
+# #############################################################################
+# Example notebook: Cell 5.2
+# #############################################################################
+
+
+def example_cell5_2_plot_importances(explanation: str) -> None:
+    """
+    Plot the Random Forest importances as horizontal bars.
+
+    :param explanation: JSON returned by `explain_models`
+    """
+    import matplotlib.pyplot as plt
+
+    frame = cell2_3_importances_frame(explanation).iloc[::-1]
+    fig, ax = plt.subplots(figsize=(8, 3.5), facecolor="#fcfcfb")
+    ax.set_facecolor("#fcfcfb")
+    ax.barh(frame["feature"], frame["importance"], height=0.6, color="#2a78d6")
+    ax.set_title(
+        "Random Forest feature importance (mean decrease in impurity)",
+        loc="left",
+        color="#0b0b0b",
+    )
+    ax.set_xlabel("Importance (sums to 1)", color="#52514e")
+    ax.tick_params(colors="#52514e")
+    ax.grid(axis="x", color="#e6e5e0")
+    ax.grid(axis="y", visible=False)
+    ax.set_axisbelow(True)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    fig.tight_layout()
+    plt.show()
+
+
+# #############################################################################
+# Example notebook: Part 6
+# #############################################################################
+
+
+def example_cell6_1_metric_check_frame(report: Any) -> pd.DataFrame:
+    """
+    Convert a `housing_verify.MetricCheckReport` into a table.
+
+    :param report: result of `housing_verify.check_reported_metrics()`
+    :return: one row per expected value, plus one row per issue
+    """
+    rows = [
+        {
+            "metric": check.metric,
+            "expected": round(check.expected, 4),
+            "reported": ", ".join(check.reported),
+            "status": check.status,
+        }
+        for check in report.checks
+    ]
+    rows += [
+        {"metric": issue, "expected": "", "reported": "", "status": "issue"}
+        for issue in report.issues
+    ]
+    return pd.DataFrame(rows)
+
+
+def example_cell6_5_check_importance_claims(
+    answer: str, forest: Any
+) -> pd.DataFrame:
+    """
+    Check the importance values quoted in an answer against a forest.
+
+    A quoted value matches a feature when the feature's importance, rounded
+    to the decimals of the quote, equals the quote.
+
+    :param answer: agent answer
+    :param forest: fitted `RandomForestRegressor`
+    :return: one row per quoted importance with the matching features and
+        whether the top-ranked feature is named in the answer
+    """
+    importances = dict(
+        zip(forest.feature_names_in_, forest.feature_importances_)
+    )
+    top_feature = max(importances, key=importances.get)
+    top_code = top_feature.split()[0]
+    rows = []
+    for quote in re.findall(r"importance[^0-9]{0,15}(\d+\.\d+)", answer):
+        decimals = len(quote.split(".")[1])
+        matches = [
+            feature
+            for feature, value in importances.items()
+            if round(value, decimals) == float(quote)
+        ]
+        rows.append({
+            "reported": quote,
+            "matching features": ", ".join(matches) or "none",
+            "status": "verified" if matches else "mismatch",
+        })
+    rows.append({
+        "reported": f"top feature named ({top_code})",
+        "matching features": top_feature,
+        "status": "verified" if top_code in answer else "not_reported",
+    })
+    return pd.DataFrame(rows)

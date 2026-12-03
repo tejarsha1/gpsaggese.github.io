@@ -17,13 +17,13 @@
 # # Semantic Kernel API Overview
 #
 # - This notebook introduces the Semantic Kernel (SK) API through the
-#   `HousingAnalysis` plugin, using synthetic data and a scripted model, so it
-#   runs offline with no API key
+#   `HousingAnalysis` plugin. It uses synthetic data and a scripted model, so
+#   it runs offline without an API key.
 # - The pedagogical arc:
 #   - Create a `Kernel` and register a plugin of `@kernel_function` methods
 #   - Invoke kernel functions directly, without a model
 #   - Let a `ChatCompletionAgent` choose functions automatically
-#   - Inspect the execution trace, including calls SK rejects
+#   - Inspect the execution trace, including calls that SK rejects
 #   - Configure a local or hosted chat model, and optionally call it live
 
 # %%
@@ -34,9 +34,6 @@ import json
 import logging
 
 import semantic_kernel
-from semantic_kernel.connectors.ai.function_choice_behavior import (
-    FunctionChoiceBehavior,
-)
 
 # %%
 import helpers.hnotebook as hnotebook
@@ -61,24 +58,24 @@ except ImportError:
 # %% [markdown]
 # # Part 1: Kernel and Plugin
 #
-# - SK connects a language model to your own code
-# - The `Kernel` holds plugins: groups of Python methods marked with
-#   `@kernel_function`, each with a name and a description
-# - The model never runs code: it asks the kernel to call a function, and the
-#   kernel runs it and returns the result
-# - Here the plugin trains and explains two regression models, so every
-#   number in an answer comes from Python, not from the model's memory
+# - SK connects a language model to your own code.
+# - The `Kernel` holds plugins. A plugin is a group of Python methods marked
+#   with `@kernel_function`, each with a name and a description.
+# - The model never runs code. It asks the kernel to call a function, and the
+#   kernel runs it and returns the result.
+# - Here the plugin trains and explains two regression models. Every number
+#   in an answer comes from Python, not from the model's memory.
 
 # %% [markdown]
 # ## Cell 1.1: Load synthetic housing data
 
 # %%
-# Build a small dataset with the UCI column names; no download is needed.
+# Build a small dataset with the UCI column names. No download is needed.
 X, y = utils.cell1_1_synthetic_housing_data()
 print("X.shape=", X.shape)
 print("y.name=", y.name)
 display(X.head(3))
-# Outcome: 200 rows and the 6 UCI features; the price depends only on
+# Outcome: 200 rows and the 6 UCI features. The price depends only on
 # distance, house age, and convenience stores.
 
 # %% [markdown]
@@ -104,17 +101,18 @@ print("kernel.plugins=", list(kernel.plugins))
 # The name, parameters, and description are all the model knows about each
 # function.
 display(utils.cell1_3_functions_frame(kernel, housing_kernel.PLUGIN_NAME))
-# Outcome: 3 functions without parameters; the descriptions tell the model
+# Outcome: 3 functions without parameters. The descriptions tell the model
 # when to call each one.
 
 # %% [markdown]
 # # Part 2: Invoke Kernel Functions Directly
 #
-# - `kernel.invoke()` calls a function by plugin and function name, with no
-#   model involved
-# - SK is asynchronous: Jupyter runs `await` directly in a cell
-# - This is how to test a plugin before handing it to an agent
-# - Each function returns JSON, which is what the model reads
+# - `kernel.invoke()` calls a function by plugin and function name. No model
+#   is involved.
+# - SK is asynchronous. Jupyter can run `await` directly in a cell.
+# - Calling functions directly is a good way to test a plugin before an agent
+#   uses it.
+# - Each function returns JSON, and the model reads this JSON.
 
 # %% [markdown]
 # ## Cell 2.1: Summarize the dataset
@@ -138,8 +136,8 @@ result = await kernel.invoke(
     plugin_name=housing_kernel.PLUGIN_NAME, function_name="compare_models"
 )
 display(utils.cell2_2_comparison_frame(str(result)).round(4))
-# Outcome: Linear Regression has the lower errors and higher R2 here, since
-# the synthetic price is a linear function of the features.
+# Outcome: Linear Regression has lower errors and a higher R2 here. This is
+# expected, because the synthetic price is a linear function of the features.
 
 # %% [markdown]
 # ## Cell 2.3: Explain the models
@@ -151,22 +149,22 @@ result = await kernel.invoke(
 )
 explanation = str(result)
 display(utils.cell2_3_coefficients_frame(explanation).round(4))
-# Outcome: the change in price per unit of each feature. The units differ
-# (meters, years, degrees), so the sizes of the coefficients cannot rank
+# Outcome: each coefficient is the price change for one unit of a feature.
+# The units differ (meters, years, degrees), so coefficient sizes cannot rank
 # features.
 
 # %%
 # Random Forest importances are ranked from highest to lowest.
 display(utils.cell2_3_importances_frame(explanation).round(4))
-# Outcome: distance to the MRT station ranks first, as built into the
-# synthetic price.
+# Outcome: distance to the MRT station ranks first. This matches how the
+# synthetic price was built.
 
 # %%
-# The result also carries the caveats that the model must respect.
+# The result also includes caveats that the model must respect.
 for note in json.loads(explanation)["notes"]:
     print("-", note)
-# Outcome: coefficients are not comparable across units, and importances do
-# not show causation.
+# Outcome: the caveats are part of the function result, so the model reads
+# them together with the numbers.
 
 # %% [markdown]
 # ## Cell 2.4: Results are cached per plugin
@@ -182,20 +180,20 @@ for function_name in ["dataset_summary", "compare_models", "explain_models"] * 2
         plugin_name=housing_kernel.PLUGIN_NAME, function_name=function_name
     )
 print("loader.calls=", loader.calls)
-# Outcome: 6 function calls load the data once; the models are also trained
-# once, so repeated calls return the same numbers.
+# Outcome: 6 function calls load the data only once. The models are also
+# trained once, so repeated calls return the same numbers.
 
 # %% [markdown]
 # # Part 3: Automatic Function Calling
 #
 # - A `ChatCompletionAgent` sends the question and the function descriptions
-#   to a chat model
-# - With `FunctionChoiceBehavior.Auto()`, the model answers with function
-#   calls; SK runs them and sends the results back, until the model writes a
-#   final answer
-# - `utils.ScriptedChatService` stands in for the model: it replays fixed
-#   function calls, so the run is offline and repeatable, while SK does the
-#   rest for real
+#   to a chat model.
+# - With `FunctionChoiceBehavior.Auto()`, the model can reply with function
+#   calls. SK runs them and sends the results back. This repeats until the
+#   model writes a final answer.
+# - `utils.ScriptedChatService` stands in for the model. It replays fixed
+#   function calls, so the run is offline and repeatable. Everything else is
+#   real SK code.
 
 # %% [markdown]
 # ## Cell 3.1: Create the agent
@@ -215,49 +213,42 @@ print(
     behavior.maximum_auto_invoke_attempts,
 )
 print("behavior.filters=", behavior.filters)
-# Outcome: `Auto` behavior, at most 5 function-calling requests per run, and
-# only `HousingAnalysis` functions offered to the model.
-
-# %%
-# `FunctionChoiceBehavior.Auto()` is a plain SK object: this is the setting
-# that `create_agent()` passes.
-print(
-    "Auto().auto_invoke_kernel_functions=",
-    FunctionChoiceBehavior.Auto().auto_invoke_kernel_functions,
-)
-# Outcome: True, so SK invokes the chosen functions itself.
+# Outcome: `Auto` behavior with at most 5 function-calling requests per run.
+# Only `HousingAnalysis` functions are offered to the model. `Auto()` also
+# sets `auto_invoke_kernel_functions=True`, so SK runs the chosen functions
+# itself instead of returning the calls to us.
 
 # %% [markdown]
 # ## Cell 3.2: Ask a question
 
 # %%
-# The agent sends the question, runs the requested function, and returns the
-# final answer.
+# The agent sends the question, runs the requested function, and returns
+# the final answer.
 response = await agent.get_response("Which model performs better?")
 print("answer=", response.message.content)
 print("service.offered_functions=", service.offered_functions)
 print("service.requests=", service.requests)
-# Outcome: the answer quotes the Linear Regression scores from Cell 2.2;
-# the model saw all 3 functions and made 2 requests.
+# Outcome: the answer quotes the Linear Regression scores from Cell 2.2.
+# The model saw all 3 functions and made 2 requests.
 
 # %% [markdown]
 # ## Cell 3.3: Read the conversation
 
 # %%
 # The thread holds every message exchanged with the model.
-messages = await utils.cell3_3_thread_messages(response.thread)
+messages = [message async for message in response.thread.get_messages()]
 display(utils.cell3_3_messages_frame(messages))
-# Outcome: user question, the model's function call, the function result
-# returned by SK, and the final answer.
+# Outcome: the user question, the model's function call, the function
+# result returned by SK, and the final answer.
 
 # %% [markdown]
 # # Part 4: Execution Traces
 #
 # - `housing_agent.run_agent()` wraps the agent and attaches an
-#   `ExecutionTrace` through SK filters
+#   `ExecutionTrace` through SK filters.
 # - The trace records which functions ran, in which model request, and
-#   whether they succeeded
-# - It also records calls that SK rejected before running them
+#   whether they succeeded.
+# - It also records calls that SK rejected before running them.
 
 # %% [markdown]
 # ## Cell 4.1: Run a two-step request
@@ -279,17 +270,16 @@ print("run_result.trace.function_names=", run_result.trace.function_names)
 # ## Cell 4.2: Inspect the executed calls
 
 # %%
-# One row per call; timings are left out so that the output is repeatable.
+# One row per call. Timings are left out so that the output is repeatable.
 display(utils.cell4_2_trace_frame(run_result.trace))
-# Outcome: steps 1 and 2 come from requests 0 and 1, and both have status
-# `ok`.
+# Outcome: steps 1 and 2 come from requests 0 and 1. Both have status `ok`.
 
 # %% [markdown]
 # ## Cell 4.3: Record a rejected call
 
 # %%
-# Replay a real Groq response: the first call passes the invalid arguments
-# `{"": {}}`, and the model retries with `{}`.
+# Replay a real Groq response. The first call passes the invalid arguments
+# `{"": {}}`, and the model then retries with `{}`.
 service = utils.ScriptedChatService(
     [
         [("dataset_summary", '{"": {}}')],
@@ -304,16 +294,16 @@ run_result = await housing_agent.run_agent(
 )
 display(utils.cell4_3_attempts_frame(run_result.trace))
 # Outcome: SK rejected the first call before running it and told the model
-# why; the retry in request 1 was executed.
+# why. The retry in request 1 was executed.
 
 # %% [markdown]
 # # Part 5: Chat Model Configuration
 #
-# - `housing_llm` builds an SK chat service from environment variables or a
-#   `.env` file ignored by Git
-# - Providers: a local Ollama server (default, free), Groq's free tier, or
-#   OpenAI
-# - The scripted model above is a drop-in replacement for any of them
+# - `housing_llm` builds an SK chat service from environment variables or
+#   from a `.env` file that Git ignores.
+# - Supported providers are a local Ollama server (the free default), Groq's
+#   free tier, and OpenAI.
+# - The scripted model above can replace any of them.
 
 # %% [markdown]
 # ## Cell 5.1: Default local configuration
@@ -323,20 +313,20 @@ display(utils.cell4_3_attempts_frame(run_result.trace))
 # machine.
 config = housing_llm.load_llm_config(env={})
 print("config=", config)
-# Outcome: Ollama with `qwen3:4b` at the Docker host address; no API key is
+# Outcome: Ollama with `qwen3:4b` at the Docker host address. No API key is
 # needed.
 
 # %% [markdown]
 # ## Cell 5.2: Hosted configuration hides the API key
 
 # %%
-# Use a placeholder key: the configuration keeps it but never prints it.
+# Use a placeholder key. The configuration stores it but never prints it.
 env = {"HOUSING_LLM_PROVIDER": "groq", "GROQ_API_KEY": "placeholder-key"}
 config = housing_llm.load_llm_config(env=env)
 print("config=", config)
 print("'placeholder-key' in repr(config)=", "placeholder-key" in repr(config))
-# Outcome: Groq with `openai/gpt-oss-120b`; the key is not in the printed
-# configuration.
+# Outcome: Groq with `openai/gpt-oss-120b`. The key does not appear in the
+# printed configuration.
 
 # %% [markdown]
 # ## Cell 5.3: A missing key fails early
@@ -353,8 +343,8 @@ except ValueError as exc:
 # ## Cell 5.4: Optional live call
 #
 # - Set `RUN_LIVE = True` to send one question to the model configured in
-#   `.env` (or Ollama by default)
-# - It still uses the synthetic data, and live answers vary between runs
+#   `.env`. Without a `.env` file, this is the local Ollama server.
+# - The call still uses the synthetic data. Live answers vary between runs.
 
 # %%
 RUN_LIVE = False
