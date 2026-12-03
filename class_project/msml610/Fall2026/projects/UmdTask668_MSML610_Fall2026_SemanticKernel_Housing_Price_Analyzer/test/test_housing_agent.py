@@ -480,3 +480,164 @@ def test_agent_invokes_explain_models():
         "The most important feature is X1.",
         "The most important feature is X3.",
     }
+
+
+# #############################################################################
+# Agent evaluation scenarios
+# #############################################################################
+
+
+def _statuses(result) -> dict[str, str]:
+    return {check.metric: check.status for check in result.metric_check.checks}
+
+
+def test_metrics_without_function_calls_are_issues():
+    """A metric that the model states without calling a function is flagged."""
+    result, service = _run(
+        "How good is the Random Forest?",
+        [lambda history: "Random Forest has a test RMSE of 4.10."],
+    )
+
+    assert result.trace.records == []
+    assert service.requests == 1
+    assert not result.metric_check.ok
+    assert result.metric_check.issues == [
+        "RMSE 4.10 is reported, but no compare_models result supports it"
+    ]
+
+
+def test_parallel_calls_in_one_request():
+    """Two calls in one model request both run and share its request index."""
+
+    def answer(history: ChatHistory) -> str:
+        results = [json.loads(r) for r in tool_results(history)]
+        summary = next(r for r in results if "rows" in r)
+        scores = next(r for r in results if "Random Forest" in r)
+        rmse = scores["Random Forest"]["RMSE"]
+        return (
+            f"The dataset has {summary['rows']} rows. Random Forest has a"
+            f" test RMSE of {rmse:.4f}."
+        )
+
+    result, service = _run(
+        "Describe the data and the best model.",
+        [["dataset_summary", "compare_models"], answer],
+    )
+
+    records = result.trace.records
+    assert sorted(r.function for r in records) == [
+        "compare_models",
+        "dataset_summary",
+    ]
+    assert [r.request_index for r in records] == [0, 0]
+    assert all(r.status == "ok" for r in records)
+    assert service.requests == 2
+    statuses = _statuses(result)
+    assert statuses["rows"] == "verified"
+    assert statuses["Random Forest RMSE"] == "verified"
+    assert result.metric_check.ok
+
+
+def test_retry_after_function_error_uses_successful_result():
+    """A failed call is traced, and only the successful retry is checked."""
+    attempts = []
+
+    def flaky_loader():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise ConnectionError("temporary failure")
+        return _synthetic_data()
+
+    def answer(history: ChatHistory) -> str:
+        scores = json.loads(tool_results(history)[-1])
+        return (
+            "Random Forest has a test RMSE of"
+            f" {scores['Random Forest']['RMSE']:.4f}."
+        )
+
+    result, _ = _run(
+        "Compare the models.",
+        [["compare_models"], ["compare_models"], answer],
+        flaky_loader,
+    )
+
+    records = result.trace.records
+    assert [(r.request_index, r.status) for r in records] == [
+        (0, "error"),
+        (1, "ok"),
+    ]
+    assert records[0].error == "ConnectionError: temporary failure"
+    assert len(attempts) == 2
+    statuses = _statuses(result)
+    assert statuses["Random Forest RMSE"] == "verified"
+    assert result.metric_check.issues == []
+
+
+def test_explanation_answer_is_checked_end_to_end():
+    """`run_agent` checks the coefficient and importance in the answer."""
+
+    def answer(history: ChatHistory) -> str:
+        explanation = json.loads(tool_results(history)[-1])
+        coefficient = next(
+            c for c in explanation["linear_regression"]["coefficients"]
+            if c["feature"] == "X3"
+        )
+        top = explanation["random_forest"]["feature_importances"][0]
+        return (
+            f"X3 has a coefficient of {coefficient['coefficient']:+.4f}."
+            f" {top['feature']} has the highest importance,"
+            f" {top['importance']:.4f}."
+        )
+
+    result, _ = _run(
+        "Explain the models.", [["explain_models"], answer]
+    )
+
+    explanation_statuses = {
+        metric: status for metric, status in _statuses(result).items()
+        if " coefficient: " in metric or " importance: " in metric
+    }
+    assert result.trace.function_names == [f"{PLUGIN}.explain_models"]
+    assert len(explanation_statuses) == 2
+    assert set(explanation_statuses.values()) == {"verified"}
+    assert result.metric_check.ok
+
+
+def test_repeated_runs_share_one_plugin(monkeypatch):
+    """Runs that share a plugin reuse its data and models but not traces."""
+    loader = CountingLoader()
+    trainings = []
+    original_train_models = housing_plugin.train_models
+
+    def counting_train_models(X, y):
+        trainings.append(1)
+        return original_train_models(X, y)
+
+    def answer(history: ChatHistory) -> str:
+        scores = json.loads(tool_results(history)[-1])
+        return (
+            "Random Forest has a test RMSE of"
+            f" {scores['Random Forest']['RMSE']:.4f}."
+        )
+
+    monkeypatch.setattr(housing_plugin, "train_models", counting_train_models)
+    plugin = HousingAnalysisPlugin(data_loader=loader)
+    results = [
+        asyncio.run(
+            housing_agent.run_agent(
+                "Compare the models.",
+                service=ScriptedChatService([["compare_models"], answer]),
+                kernel=housing_kernel.create_kernel(plugin),
+            )
+        )
+        for _ in range(2)
+    ]
+
+    assert loader.calls == 1
+    assert len(trainings) == 1
+    for result in results:
+        assert [(r.step, r.function) for r in result.trace.records] == [
+            (1, "compare_models")
+        ]
+    assert results[0].answer == results[1].answer
+    assert _statuses(results[0]) == _statuses(results[1])
