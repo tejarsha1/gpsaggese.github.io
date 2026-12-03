@@ -52,6 +52,11 @@ that the question needs, and call each function at most once: its result \
 does not change.
 - Report numbers exactly as the functions return them; you may round to \
 4 decimal places. Never estimate or invent values.
+- When explaining the models, report Linear Regression coefficients with \
+their units, but never rank them or call a feature the most important or \
+influential because of its coefficient: coefficients are in different units. \
+Rank features only by Random Forest importance, and say that importance is \
+not causation.
 - If a function returns an error, say that the analysis could not be \
 completed and give the error.
 - If the available functions cannot answer the question, say so instead of \
