@@ -1,8 +1,9 @@
 """
 Deterministic tests for the housing analysis agent.
 
-The language model is replaced by `ScriptedChatService`, which returns a
-fixed sequence of function calls and a final answer. Everything else is real:
+The language model is replaced by `ScriptedChatService` from the project
+utils, which returns a fixed sequence of function calls and a final answer.
+Everything else is real:
 the `ChatCompletionAgent`, Semantic Kernel's automatic function invocation
 loop, the housing plugin, the models, and the execution trace. The plugin
 uses synthetic data, so no network access, Ollama server, or API key is
@@ -11,92 +12,25 @@ needed.
 
 import asyncio
 import json
-from collections.abc import Callable
-from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
 import pytest
-from pydantic import PrivateAttr
-from semantic_kernel.connectors.ai.chat_completion_client_base import (
-    ChatCompletionClientBase,
-)
-from semantic_kernel.contents import (
-    AuthorRole,
-    ChatHistory,
-    ChatMessageContent,
-    FunctionCallContent,
-)
+from semantic_kernel.contents import ChatHistory
 
 import housing_agent
 import housing_kernel
 import housing_models
 from housing_plugins import housing_plugin
 from housing_plugins.housing_plugin import HousingAnalysisPlugin
+from UmdTask668_MSML610_Fall2026_SemanticKernel_Housing_Price_Analyzer_utils import (
+    ScriptedChatService,
+    Turn,
+    tool_results,
+)
 
 PLUGIN = housing_kernel.PLUGIN_NAME
 N_ROWS = 60
-
-# A scripted model turn: a list of function calls, or a function that builds
-# the final answer from the chat history. A function call is a function name
-# (called with `{}`) or a `(function name, raw JSON arguments)` pair.
-Turn = list[str | tuple[str, str]] | Callable[[ChatHistory], str]
-
-
-class ScriptedChatService(ChatCompletionClientBase):
-    """Chat service that replays scripted turns instead of calling a model."""
-
-    SUPPORTS_FUNCTION_CALLING: ClassVar[bool] = True
-    _turns: list[Turn] = PrivateAttr(default_factory=list)
-    _requests: int = PrivateAttr(default=0)
-    _offered_functions: list[str] = PrivateAttr(default_factory=list)
-
-    def __init__(self, turns: list[Turn]) -> None:
-        super().__init__(ai_model_id="scripted-model")
-        self._turns = list(turns)
-
-    @property
-    def requests(self) -> int:
-        """Return the number of model requests received."""
-        return self._requests
-
-    @property
-    def offered_functions(self) -> list[str]:
-        """Return the functions advertised to the model as tools."""
-        return self._offered_functions
-
-    def _update_function_choice_settings_callback(self):
-        def callback(configuration, settings, choice_type):
-            self._offered_functions = sorted(
-                function.fully_qualified_name
-                for function in configuration.available_functions or []
-            )
-
-        return callback
-
-    async def _inner_get_chat_message_contents(
-        self, chat_history: ChatHistory, settings: Any
-    ) -> list[ChatMessageContent]:
-        turn = self._turns[self._requests]
-        self._requests += 1
-        if callable(turn):
-            return [
-                ChatMessageContent(
-                    role=AuthorRole.ASSISTANT, content=turn(chat_history)
-                )
-            ]
-        calls = []
-        for index, call in enumerate(turn):
-            name, arguments = call if isinstance(call, tuple) else (call, "{}")
-            calls.append(
-                FunctionCallContent(
-                    id=f"call-{self._requests}-{index}",
-                    plugin_name=PLUGIN,
-                    function_name=name,
-                    arguments=arguments,
-                )
-            )
-        return [ChatMessageContent(role=AuthorRole.ASSISTANT, items=calls)]
 
 
 def _synthetic_data() -> tuple[pd.DataFrame, pd.Series]:
@@ -127,16 +61,6 @@ def _failing_loader() -> tuple[pd.DataFrame, pd.Series]:
     raise ConnectionError("dataset download failed")
 
 
-def _tool_results(chat_history: ChatHistory) -> list[str]:
-    """Return the function results that were sent back to the model."""
-    return [
-        str(item.result)
-        for message in chat_history.messages
-        if message.role == AuthorRole.TOOL
-        for item in message.items
-    ]
-
-
 def _run(prompt: str, turns: list[Turn], loader=None, **kwargs):
     service = ScriptedChatService(turns)
     plugin = HousingAnalysisPlugin(data_loader=loader or _synthetic_data)
@@ -165,7 +89,7 @@ def test_agent_invokes_the_function_chosen_by_the_model():
     loader = CountingLoader()
 
     def answer(history: ChatHistory) -> str:
-        summary = json.loads(_tool_results(history)[-1])
+        summary = json.loads(tool_results(history)[-1])
         return f"The dataset has {summary['rows']} rows."
 
     result, service = _run(
@@ -184,7 +108,7 @@ def test_agent_invokes_the_function_chosen_by_the_model():
 
 def test_compare_models_result_is_returned_to_the_model():
     def answer(history: ChatHistory) -> str:
-        scores = json.loads(_tool_results(history)[-1])
+        scores = json.loads(tool_results(history)[-1])
         return ", ".join(sorted(scores))
 
     result, _ = _run("Which model is better?", [["compare_models"], answer])
@@ -214,7 +138,7 @@ def test_trace_records_function_errors():
     """A failing function is traced as an error and reported to the model."""
 
     def answer(history: ChatHistory) -> str:
-        return _tool_results(history)[-1]
+        return tool_results(history)[-1]
 
     result, _ = _run(
         "Summarize the dataset.", [["dataset_summary"], answer], _failing_loader
@@ -413,7 +337,7 @@ def test_normal_run_has_no_rejected_section():
 
 def test_run_result_includes_metric_check():
     def answer(history: ChatHistory) -> str:
-        summary = json.loads(_tool_results(history)[-1])
+        summary = json.loads(tool_results(history)[-1])
         return f"The dataset has {summary['rows']} rows and 7 features."
 
     result, _ = _run(
@@ -542,7 +466,7 @@ def test_explain_and_compare_share_one_training(monkeypatch):
 
 def test_agent_invokes_explain_models():
     def answer(history: ChatHistory) -> str:
-        result = json.loads(_tool_results(history)[-1])
+        result = json.loads(tool_results(history)[-1])
         top = result["random_forest"]["feature_importances"][0]
         return f"The most important feature is {top['feature']}."
 
