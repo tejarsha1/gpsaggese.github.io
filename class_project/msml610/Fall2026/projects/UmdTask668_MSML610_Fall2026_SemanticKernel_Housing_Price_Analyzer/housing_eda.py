@@ -280,7 +280,7 @@ def feature_pair_correlations(
     pairs = []
     columns = list(X.columns)
     for i, first in enumerate(columns):
-        for second in columns[i + 1:]:
+        for second in columns[i + 1 :]:
             value = float(corr.loc[first, second])
             if abs(value) >= threshold:
                 pairs.append(
@@ -311,14 +311,20 @@ def correlation_summary(X: pd.DataFrame, y: pd.Series) -> dict:
             for feature, row in table.iterrows()
         ],
         "strongest_positive": (
-            {"feature": strongest["positive"][0][0],
-             "pearson": _round(strongest["positive"][0][1])}
-            if strongest["positive"] else None
+            {
+                "feature": strongest["positive"][0][0],
+                "pearson": _round(strongest["positive"][0][1]),
+            }
+            if strongest["positive"]
+            else None
         ),
         "strongest_negative": (
-            {"feature": strongest["negative"][0][0],
-             "pearson": _round(strongest["negative"][0][1])}
-            if strongest["negative"] else None
+            {
+                "feature": strongest["negative"][0][0],
+                "pearson": _round(strongest["negative"][0][1]),
+            }
+            if strongest["negative"]
+            else None
         ),
         "correlated_feature_pairs": [
             {**pair, "pearson": _round(pair["pearson"])}
@@ -336,12 +342,19 @@ def correlation_summary(X: pd.DataFrame, y: pd.Series) -> dict:
 def plot_target_distribution(y: pd.Series) -> plt.Figure:
     """Plot the histogram and box plot of the house price."""
     fig, (ax_hist, ax_box) = plt.subplots(
-        2, 1, figsize=(8, 5), sharex=True,
+        2,
+        1,
+        figsize=(8, 5),
+        sharex=True,
         gridspec_kw={"height_ratios": [4, 1]},
     )
     sns.histplot(y, bins=40, kde=True, ax=ax_hist)
-    ax_hist.axvline(y.median(), color="black", linestyle="--",
-                    label=f"median = {y.median():.1f}")
+    ax_hist.axvline(
+        y.median(),
+        color="black",
+        linestyle="--",
+        label=f"median = {y.median():.1f}",
+    )
     ax_hist.set_title("Distribution of house price per unit area")
     ax_hist.legend()
     sns.boxplot(x=y, ax=ax_box)
@@ -361,7 +374,7 @@ def plot_feature_distributions(X: pd.DataFrame) -> plt.Figure:
         sns.histplot(X[column], bins=30, ax=ax)
         ax.set_title(str(column), fontsize=9)
         ax.set_xlabel("")
-    for ax in axes[len(columns):]:
+    for ax in axes[len(columns) :]:
         ax.set_visible(False)
     fig.suptitle("Feature distributions")
     fig.tight_layout()
@@ -385,8 +398,12 @@ def plot_feature_vs_target(
         raise KeyError(f"Unknown feature '{feature}'.")
     fig, ax = plt.subplots(figsize=(7, 4.5))
     sns.regplot(
-        x=X[feature], y=y, ax=ax, logx=log_x,
-        scatter_kws={"alpha": 0.5, "s": 15}, line_kws={"color": "C1"},
+        x=X[feature],
+        y=y,
+        ax=ax,
+        logx=log_x,
+        scatter_kws={"alpha": 0.5, "s": 15},
+        line_kws={"color": "C1"},
     )
     if log_x:
         ax.set_xscale("log")
@@ -422,8 +439,16 @@ def plot_correlation_heatmap(
     labels = [str(c).split(" ")[0] for c in corr.columns]
     fig, ax = plt.subplots(figsize=(7, 6))
     sns.heatmap(
-        corr, annot=True, fmt=".2f", cmap="coolwarm", vmin=-1, vmax=1,
-        square=True, xticklabels=labels, yticklabels=labels, ax=ax,
+        corr,
+        annot=True,
+        fmt=".2f",
+        cmap="coolwarm",
+        vmin=-1,
+        vmax=1,
+        square=True,
+        xticklabels=labels,
+        yticklabels=labels,
+        ax=ax,
     )
     ax.set_title(f"{method.capitalize()} correlation matrix")
     fig.tight_layout()

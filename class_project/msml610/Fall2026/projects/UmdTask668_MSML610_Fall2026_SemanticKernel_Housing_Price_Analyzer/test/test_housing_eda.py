@@ -38,10 +38,7 @@ def _housing_like(n: int = 120, seed: int = 0):
         }
     )
     y = pd.Series(
-        50
-        - 0.004 * X[FEATURES[2]]
-        + 1.5 * X[FEATURES[3]]
-        + rng.normal(0, 2, n),
+        50 - 0.004 * X[FEATURES[2]] + 1.5 * X[FEATURES[3]] + rng.normal(0, 2, n),
         name=TARGET,
     )
     return X, y
