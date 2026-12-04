@@ -12,11 +12,12 @@ needed.
 
 import asyncio
 import json
+import re
 
 import numpy as np
 import pandas as pd
 import pytest
-from semantic_kernel.contents import ChatHistory
+from semantic_kernel.contents import AuthorRole, ChatHistory
 
 import housing_agent
 import housing_kernel
@@ -26,6 +27,7 @@ from housing_plugins.housing_plugin import HousingAnalysisPlugin
 from UmdTask668_MSML610_Fall2026_SemanticKernel_Housing_Price_Analyzer_utils import (
     ScriptedChatService,
     Turn,
+    cell1_1_synthetic_housing_data,
     tool_results,
 )
 
@@ -641,3 +643,75 @@ def test_repeated_runs_share_one_plugin(monkeypatch):
         ]
     assert results[0].answer == results[1].answer
     assert _statuses(results[0]) == _statuses(results[1])
+
+
+# #############################################################################
+# Grounding of dataset claims
+# #############################################################################
+
+# These tests show the intended workflow with a scripted model. They do not
+# prove that a live model always follows the instructions.
+
+NYC_QUESTION = (
+    "Can you predict the exact selling price of my apartment in New York"
+    " City? If not, explain why."
+)
+
+
+def test_grounding_rule_is_sent_to_the_model():
+    """The system message sent to the model contains the grounding rules."""
+    system_messages = []
+
+    def capture(history: ChatHistory) -> str:
+        system_messages.extend(
+            str(message.content) for message in history.messages
+            if message.role in (AuthorRole.SYSTEM, AuthorRole.DEVELOPER)
+        )
+        return "Done."
+
+    _run(NYC_QUESTION, [["dataset_summary"], capture])
+
+    assert system_messages == [housing_agent.AGENT_INSTRUCTIONS]
+    instructions = system_messages[0]
+    assert "only using results from dataset_summary" in instructions
+    assert "Call dataset_summary before making such claims" in instructions
+    assert "Sindian District, New Taipei City, Taiwan" in instructions
+    assert "Call only the functions that the question needs" in instructions
+
+
+def test_out_of_scope_prediction_is_grounded_in_dataset_summary():
+    """A refusal describes the dataset with facts from `dataset_summary`."""
+
+    def answer(history: ChatHistory) -> str:
+        summary = json.loads(tool_results(history)[-1])
+        return (
+            "I cannot predict the exact selling price of an apartment in New"
+            " York City. The models were trained on"
+            f" {summary['rows']} rows of property transactions from Sindian"
+            " District, New Taipei City, Taiwan, with"
+            f" {len(summary['features'])} features:"
+            f" {', '.join(summary['features'])}. The target is"
+            f" {summary['target']}, so the models do not apply to New York"
+            " City."
+        )
+
+    result, service = _run(
+        NYC_QUESTION,
+        [["dataset_summary"], answer],
+        cell1_1_synthetic_housing_data,
+    )
+
+    assert result.trace.function_names == [f"{PLUGIN}.dataset_summary"]
+    summary = json.loads(result.trace.records[0].result)
+    for feature in summary["features"]:
+        assert feature in result.answer
+    assert summary["target"] in result.answer
+    for invented in ("lot area", "living area", "number of rooms"):
+        assert invented not in result.answer.lower()
+    statuses = _statuses(result)
+    assert statuses["rows"] == "verified"
+    assert statuses["features"] == "verified"
+    assert result.metric_check.ok
+    # No price is given for the apartment, and no model is trained.
+    assert not re.search(r"\$\s?\d|\d\s*(?:dollars|USD)", result.answer)
+    assert "compare_models" not in [r.function for r in result.trace.records]
