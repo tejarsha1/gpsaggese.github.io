@@ -694,3 +694,72 @@ def test_real_groq_explain_answer():
     assert statuses.pop("Random Forest importance: X5 latitude") == "mismatch"
     assert set(statuses.values()) == {"verified"}
     assert report.issues == []
+
+
+# #############################################################################
+# Permutation importances
+# #############################################################################
+
+PERMUTATION = {
+    "X3 distance to the nearest MRT station": 0.9223,
+    "X2 house age": 0.1605,
+}
+
+
+def _permutation_trace():
+    explanation = json.loads(json.dumps(EXPLANATION))
+    explanation["random_forest"]["permutation_importances"] = [
+        {"rank": rank, "feature": f, "mean_r2_decrease": v, "std": 0.01}
+        for rank, (f, v) in enumerate(PERMUTATION.items(), start=1)
+    ]
+    trace = housing_trace.ExecutionTrace()
+    trace.records.append(housing_trace.FunctionCallRecord(
+        step=1, request_index=0, plugin="HousingAnalysis",
+        function="explain_models", arguments={}, status="ok",
+        result=json.dumps(explanation),
+    ))
+    return trace
+
+
+def test_permutation_importance_is_checked_separately():
+    """A permutation importance is not compared with the impurity value."""
+    answer = (
+        f"{X3} has an impurity importance of 0.5663 and a permutation"
+        " importance of 0.9223."
+    )
+
+    report = housing_verify.check_reported_metrics(
+        answer, _permutation_trace()
+    )
+
+    assert _statuses(report) == {
+        f"Random Forest importance: {X3}": "verified",
+        f"Random Forest permutation: {X3}": "verified",
+    }
+    assert report.ok
+
+
+def test_wrong_permutation_importance_is_a_mismatch():
+    answer = f"{X3} has a permutation importance of 0.5663."
+
+    report = housing_verify.check_reported_metrics(
+        answer, _permutation_trace()
+    )
+
+    assert _statuses(report) == {
+        f"Random Forest permutation: {X3}": "mismatch"
+    }
+    assert not report.ok
+
+
+def test_permutation_section_list_is_checked():
+    answer = """Random Forest permutation importances
+1. X3 distance to the nearest MRT station – 0.9223
+2. X2 house age – 0.1605"""
+
+    report = housing_verify.check_reported_metrics(
+        answer, _permutation_trace()
+    )
+
+    assert set(_statuses(report).values()) == {"verified"}
+    assert len(report.checks) == 2

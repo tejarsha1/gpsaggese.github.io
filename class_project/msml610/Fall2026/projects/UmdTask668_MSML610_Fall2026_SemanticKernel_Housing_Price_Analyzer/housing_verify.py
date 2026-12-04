@@ -8,7 +8,8 @@ with the values returned by the executed functions:
   and missing-value count
 - model metrics from `compare_models`: MAE, RMSE, and R² of each model
 - model explanations from `explain_models`: Linear Regression coefficients
-  and Random Forest importances that the answer reports
+  and Random Forest importances that the answer reports; values labeled
+  "permutation importance" are checked against the permutation importances
 
 A reported value matches when it equals the function value after rounding
 to the number of decimals used in the answer (e.g., `0.81` matches
@@ -85,8 +86,11 @@ _MISSING_PATTERNS = (
 _NO_MISSING_RE = re.compile(r"\bno missing values?\b", re.IGNORECASE)
 
 # Explanation labels. "Coefficient of determination" is R², not a coefficient.
+# "Permutation importance" comes first so that it is not read as an
+# impurity importance.
 _EXPLANATION_RE = re.compile(
     r"(?P<coefficient>\bcoef(?:ficient)?s?\b(?!\s+of\s+determination))"
+    r"|(?P<permutation>\bpermutation[- ]importances?\b)"
     r"|(?P<importance>\bimportances?\b)",
     re.IGNORECASE,
 )
@@ -94,6 +98,7 @@ _EXPLANATION_RE = re.compile(
 _EXPLANATION_MODELS = {
     "coefficient": "Linear Regression",
     "importance": "Random Forest",
+    "permutation": "Random Forest",
 }
 # An explanation value: it has a decimal point or a percent sign, and it may
 # have an explicit sign.
@@ -430,6 +435,12 @@ def _check_explanations(
             "feature_importances", []
         ):
             expected["importance", entry["feature"]] = entry["importance"]
+        for entry in explanation.get("random_forest", {}).get(
+            "permutation_importances", []
+        ):
+            expected["permutation", entry["feature"]] = entry[
+                "mean_r2_decrease"
+            ]
     patterns = {feature: _feature_pattern(feature) for _, feature in expected}
     checks: dict[tuple[str, str], MetricCheck] = {}
     statuses: dict[tuple[str, str], list[str]] = {}
