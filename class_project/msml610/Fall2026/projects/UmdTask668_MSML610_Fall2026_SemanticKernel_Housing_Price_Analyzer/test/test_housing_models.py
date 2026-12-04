@@ -96,8 +96,13 @@ def test_single_model_trainers_match_comparison(run):
     X, y = _data()
     _, linear = housing_models.train_linear_regression(X, y)
     forest_model, forest = housing_models.train_random_forest(X, y)
-    assert linear == run.comparison.loc["Linear Regression"].to_dict()
-    assert forest == run.comparison.loc["Random Forest"].to_dict()
+    # Multithreaded BLAS and the parallel forest can differ in the last bit.
+    assert linear == pytest.approx(
+        run.comparison.loc["Linear Regression"].to_dict(), rel=1e-12
+    )
+    assert forest == pytest.approx(
+        run.comparison.loc["Random Forest"].to_dict(), rel=1e-12
+    )
     assert forest_model.n_estimators == 100
 
 
