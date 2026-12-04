@@ -659,8 +659,9 @@
   | `test_housing_agent.py`  |   27 | Function selection, results returned to the model, multi-step order, errors, rejected calls, invocation limit, caching, `explain_models` |
   | `test_housing_verify.py` |   50 | Metric and explanation checks on real agent answers, rounding, signs, tables, section lists, mismatches, unsupported values |
 
-- `test/test_docker_template.py` belongs to the course template and tests the
-  template notebooks. It is not part of the project test suite
+- `test/test_docker_template.py` runs the Docker scripts and both project
+  notebooks from the host. It is not part of the project test suite, and it
+  skips its tests where the `docker` command is not available
 
 ## Verified Results
 
