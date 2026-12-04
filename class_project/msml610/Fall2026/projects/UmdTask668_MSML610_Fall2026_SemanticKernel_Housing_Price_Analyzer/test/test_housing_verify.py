@@ -763,3 +763,55 @@ def test_permutation_section_list_is_checked():
 
     assert set(_statuses(report).values()) == {"verified"}
     assert len(report.checks) == 2
+
+
+# #############################################################################
+# Cross-validation and split-stability scores
+# #############################################################################
+
+
+def test_cross_validation_scores_are_not_test_scores():
+    """CV and split-stability values are skipped, not flagged."""
+    answer = (
+        "Random Forest has a test RMSE of 5.6705. In 5-fold"
+        " cross-validation its mean R² is 0.6565. It has the lower RMSE in"
+        " 9 of 10 train/test splits."
+    )
+
+    report = housing_verify.check_reported_metrics(
+        answer, _trace(summary=False)
+    )
+
+    assert _statuses(report)["Random Forest RMSE"] == "verified"
+    assert _statuses(report)["Random Forest R²"] == "not_reported"
+    assert report.issues == []
+    assert report.ok
+
+
+def test_wrong_test_score_next_to_cv_score_is_still_caught():
+    answer = (
+        "Random Forest has a test RMSE of 5.1705. Its cross-validated RMSE"
+        " is 7.9242."
+    )
+
+    report = housing_verify.check_reported_metrics(
+        answer, _trace(summary=False)
+    )
+
+    assert _statuses(report)["Random Forest RMSE"] == "mismatch"
+    assert not report.ok
+
+
+def test_cross_validation_table_columns_are_skipped():
+    answer = """| Model | Test RMSE | CV RMSE |
+|---|---|---|
+| Random Forest | 5.6705 | 7.9242 |
+| Linear Regression | 7.3148 | 9.1109 |"""
+
+    report = housing_verify.check_reported_metrics(
+        answer, _trace(summary=False)
+    )
+
+    assert _statuses(report)["Random Forest RMSE"] == "verified"
+    assert _statuses(report)["Linear Regression RMSE"] == "verified"
+    assert report.issues == []
