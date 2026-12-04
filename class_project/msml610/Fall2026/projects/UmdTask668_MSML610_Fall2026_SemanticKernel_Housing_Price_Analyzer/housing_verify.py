@@ -8,7 +8,8 @@ with the values returned by the executed functions:
   and missing-value count
 - model metrics from `compare_models`: MAE, RMSE, and R² of each model
 - model explanations from `explain_models`: Linear Regression coefficients
-  and Random Forest importances that the answer reports
+  and Random Forest importances that the answer reports; values labeled
+  "permutation importance" are checked against the permutation importances
 
 A reported value matches when it equals the function value after rounding
 to the number of decimals used in the answer (e.g., `0.81` matches
@@ -26,7 +27,9 @@ is only compared by magnitude and gets the status `magnitude_only`, because
 the direction of the effect is not checked.
 
 Limitations: the check only covers the labels above and the phrasings it
-recognizes. Matching values do not show that the explanation, comparisons,
+recognizes. Metrics in sentences or table cells that mention
+cross-validation, folds, or repeated splits come from `evaluate_models` and
+are skipped, not checked. Matching values do not show that the explanation, comparisons,
 or conclusions in the answer are correct. Values the check cannot read are
 skipped, never marked as verified: metrics in unrecognized phrasings are
 reported as "not reported", and explanation values get no check at all.
@@ -67,6 +70,13 @@ _METRIC_RE = re.compile(
 )
 # A number that is not part of a word such as `X1` or `R2`.
 _NUMBER_RE = re.compile(r"(?<![\w.])(-?\d+(?:\.\d+)?)(\s*%)?(?![\w])")
+# Metrics from `evaluate_models` (cross-validation, repeated splits) are
+# labeled like test metrics; sentences and table cells that mention these
+# contexts are skipped instead of being checked against `compare_models`.
+_EVALUATION_CONTEXT_RE = re.compile(
+    r"cross[- ]?validat|\bCV\b|\bfolds?\b|\bsplits\b|training split",
+    re.IGNORECASE,
+)
 # Maximum distance between a metric label and its value, in characters.
 _MAX_LABEL_DISTANCE = 40
 
@@ -85,8 +95,11 @@ _MISSING_PATTERNS = (
 _NO_MISSING_RE = re.compile(r"\bno missing values?\b", re.IGNORECASE)
 
 # Explanation labels. "Coefficient of determination" is R², not a coefficient.
+# "Permutation importance" comes first so that it is not read as an
+# impurity importance.
 _EXPLANATION_RE = re.compile(
     r"(?P<coefficient>\bcoef(?:ficient)?s?\b(?!\s+of\s+determination))"
+    r"|(?P<permutation>\bpermutation[- ]importances?\b)"
     r"|(?P<importance>\bimportances?\b)",
     re.IGNORECASE,
 )
@@ -94,6 +107,7 @@ _EXPLANATION_RE = re.compile(
 _EXPLANATION_MODELS = {
     "coefficient": "Linear Regression",
     "importance": "Random Forest",
+    "permutation": "Random Forest",
 }
 # An explanation value: it has a decimal point or a percent sign, and it may
 # have an explicit sign.
@@ -241,11 +255,18 @@ def _table_values(text: str, patterns: dict[str, re.Pattern]):
     with metrics as rows and models as columns.
     """
     for header, body in _tables(text):
-        header_metrics = [_metric_of(cell) for cell in header]
+        # Columns and rows about cross-validation or repeated splits are
+        # skipped: they are not test scores from compare_models.
+        header_metrics = [
+            None if _EVALUATION_CONTEXT_RE.search(cell) else _metric_of(cell)
+            for cell in header
+        ]
         header_models = [
             (_mentioned_models(cell, patterns) or [None])[0] for cell in header
         ]
         for cells in body:
+            if _EVALUATION_CONTEXT_RE.search(cells[0]):
+                continue
             row_models = _mentioned_models(cells[0], patterns)
             row_metric = _metric_of(cells[0])
             for index, cell in enumerate(cells[1:], start=1):
@@ -269,6 +290,10 @@ def _text_values(text: str, patterns: dict[str, re.Pattern]):
     for segment in _segments(text):
         labels = list(_METRIC_RE.finditer(segment))
         if not labels:
+            continue
+        if _EVALUATION_CONTEXT_RE.search(segment):
+            # Cross-validation and split-stability scores are not test
+            # scores from compare_models.
             continue
         models = _mentioned_models(segment, patterns)
         model = models[0] if len(models) == 1 else None
@@ -430,6 +455,12 @@ def _check_explanations(
             "feature_importances", []
         ):
             expected["importance", entry["feature"]] = entry["importance"]
+        for entry in explanation.get("random_forest", {}).get(
+            "permutation_importances", []
+        ):
+            expected["permutation", entry["feature"]] = entry[
+                "mean_r2_decrease"
+            ]
     patterns = {feature: _feature_pattern(feature) for _, feature in expected}
     checks: dict[tuple[str, str], MetricCheck] = {}
     statuses: dict[tuple[str, str], list[str]] = {}
