@@ -16,11 +16,15 @@ import re
 
 import numpy as np
 import pandas as pd
+import httpx
 import pytest
+from openai import AsyncOpenAI
 from semantic_kernel.contents import AuthorRole, ChatHistory
+from semantic_kernel.exceptions import ServiceResponseException
 
 import housing_agent
 import housing_kernel
+import housing_llm
 import housing_models
 from housing_plugins import housing_plugin
 from housing_plugins.housing_plugin import HousingAnalysisPlugin
@@ -676,8 +680,13 @@ def test_grounding_rule_is_sent_to_the_model():
 
     assert system_messages == [housing_agent.AGENT_INSTRUCTIONS]
     instructions = system_messages[0]
-    assert "only using results from dataset_summary" in instructions
-    assert "Call dataset_summary before making such claims" in instructions
+    assert (
+        f"only using results from {PLUGIN}-dataset_summary" in instructions
+    )
+    assert (
+        f"Call {PLUGIN}-dataset_summary before making such claims"
+        in instructions
+    )
     assert "Sindian District, New Taipei City, Taiwan" in instructions
     assert "Call only the functions that the question needs" in instructions
 
@@ -871,3 +880,145 @@ def test_complete_analysis_in_parallel_calls():
     )
     assert {r.request_index for r in result.trace.records} == {0}
     assert service.requests == 2
+
+
+# #############################################################################
+# Tool names sent to Groq
+# #############################################################################
+
+# Groq validates the tool names in the model output against `request.tools`
+# and rejects an unknown name with HTTP 400 before Semantic Kernel can ask the
+# model to retry. A live run failed this way when the instructions named the
+# functions without the plugin prefix (e.g., `dataset_summary`). These tests
+# capture the requests with a mock HTTP transport, so nothing is sent to Groq.
+
+HOUSING_FUNCTIONS = [
+    "analyze_correlations",
+    "compare_models",
+    "dataset_summary",
+    "evaluate_models",
+    "explain_models",
+    "explore_data",
+]
+DATASET_QUESTION = "How many rows and features does the housing dataset have?"
+GROQ_TOOL_ERROR = (
+    "Tool call validation failed: attempted to call tool 'dataset_summary'"
+    " which was not in request.tools"
+)
+
+
+def _registered_tool_names() -> set[str]:
+    """Return the tool names that Semantic Kernel advertises to the model."""
+    kernel = housing_kernel.create_kernel(
+        HousingAnalysisPlugin(data_loader=_synthetic_data)
+    )
+    return {
+        function.fully_qualified_name
+        for function in kernel.get_list_of_function_metadata(
+            {"included_plugins": [PLUGIN]}
+        )
+    }
+
+
+def _run_groq_agent(
+    prompt: str, response: httpx.Response, bodies: list[dict]
+) -> housing_agent.AgentRunResult:
+    """
+    Run the agent with the Groq service over a mock HTTP transport.
+
+    :param prompt: user request
+    :param response: response that the mock returns for every request
+    :param bodies: list that receives the JSON body of each request
+    :return: agent result
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return response
+
+    client = AsyncOpenAI(
+        api_key="test-groq-key",
+        base_url=housing_llm.DEFAULT_GROQ_BASE_URL,
+        max_retries=0,
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    service = housing_llm.GroqChatCompletion(
+        ai_model_id=housing_llm.DEFAULT_GROQ_MODEL, async_client=client
+    )
+    kernel = housing_kernel.create_kernel(
+        HousingAnalysisPlugin(data_loader=_synthetic_data)
+    )
+    return asyncio.run(
+        housing_agent.run_agent(prompt, service=service, kernel=kernel)
+    )
+
+
+def test_groq_request_offers_only_full_tool_names():
+    """The Groq request advertises the six `HousingAnalysis-*` tools."""
+    answer = httpx.Response(200, json={
+        "id": "test",
+        "object": "chat.completion",
+        "created": 0,
+        "model": housing_llm.DEFAULT_GROQ_MODEL,
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": "ok"},
+            "finish_reason": "stop",
+        }],
+    })
+
+    bodies = []
+    result = _run_groq_agent(DATASET_QUESTION, answer, bodies)
+
+    assert result.answer == "ok"
+    assert len(bodies) == 1
+    body = bodies[0]
+    tool_names = [tool["function"]["name"] for tool in body["tools"]]
+    expected = {f"{PLUGIN}-{name}" for name in HOUSING_FUNCTIONS}
+    assert set(tool_names) == expected == _registered_tool_names()
+    assert len(tool_names) == len(expected)
+    assert "dataset_summary" not in tool_names
+    assert body["tool_choice"] == "auto"
+    messages = body["messages"]
+    assert [m["role"] for m in messages] == ["system", "user"]
+    assert all("name" not in m for m in messages)
+    assert messages[0]["content"] == housing_agent.AGENT_INSTRUCTIONS
+
+
+def test_instructions_use_only_advertised_tool_names():
+    """Every function named in the instructions is an advertised tool name."""
+    instructions = housing_agent.AGENT_INSTRUCTIONS
+    advertised = _registered_tool_names()
+
+    named = set(re.findall(rf"\b{PLUGIN}-\w+", instructions))
+    # Snake-case names without the plugin prefix are not tool names, e.g.,
+    # `dataset_summary` instead of `HousingAnalysis-dataset_summary`.
+    bare = re.findall(rf"(?<!{PLUGIN}-)\b[a-z]+(?:_[a-z]+)+\b", instructions)
+
+    assert named == advertised
+    assert bare == []
+    assert "exact names in the tool list" in instructions
+
+
+def test_groq_tool_validation_error_is_reported():
+    """Groq's HTTP 400 for an unknown tool name fails the run visibly."""
+    error = httpx.Response(400, json={
+        "error": {
+            "message": GROQ_TOOL_ERROR,
+            "type": "invalid_request_error",
+            "code": "tool_use_failed",
+        }
+    })
+
+    bodies = []
+    with pytest.raises(ServiceResponseException) as info:
+        _run_groq_agent(DATASET_QUESTION, error, bodies)
+
+    # The run stops after the rejected request: it is not retried.
+    assert len(bodies) == 1
+    chain = []
+    exception = info.value
+    while exception is not None:
+        chain.append(str(exception))
+        exception = exception.__cause__
+    assert any(GROQ_TOOL_ERROR in message for message in chain)
