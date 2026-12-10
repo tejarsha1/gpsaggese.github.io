@@ -10,8 +10,9 @@ issue #668, group 15.
   Random Forest, cross-validation, residuals, and feature explanations
 - A Microsoft Semantic Kernel agent answers natural-language requests. The
   language model chooses among six plugin functions, Semantic Kernel runs
-  them, and every number in the answer comes from Python and is checked
-  against the function results
+  them, and the numbers come from Python. An automatic check compares the
+  dataset facts, test metrics, coefficients, and importances in each answer
+  with the function results
 - Everything runs in the course Docker image
 
 More detail:
@@ -55,7 +56,7 @@ All commands run from the project directory:
    > cd /git_root/class_project/msml610/Fall2026/projects/UmdTask668_MSML610_Fall2026_SemanticKernel_Housing_Price_Analyzer
    ```
 
-4. Run the tests (no API key needed; 175 tests):
+4. Run the tests (no API key needed):
 
    ```bash
    > python -m pytest test/test_housing_data.py test/test_housing_models.py test/test_housing_eda.py test/test_housing_kernel.py test/test_housing_llm.py test/test_housing_agent.py test/test_housing_verify.py test/test_housing_eval.py

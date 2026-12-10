@@ -38,7 +38,7 @@ discusses the methodology and the results.
     around these functions as plugin functions, and the agent decides which
     of them to call for each request
 - All numbers come from the Python functions, with fixed random seeds, so
-  every number in an answer can be traced to deterministic code
+  the function results in the trace come from deterministic code
 
   ```text
   *.API.ipynb             notebooks, paired with *.py files by Jupytext
@@ -258,6 +258,14 @@ discusses the methodology and the results.
 - Sentences and table cells about cross-validation, folds, or repeated
   splits are skipped: these scores come from `evaluate_models` and are not
   test scores
+- In a sentence that names both models, each value belongs to the model
+  named between it and the previous value; after "vs" or "than", to the
+  other model; otherwise, to the model named last. So "Linear Regression has
+  RMSE 5.6705 and Random Forest has RMSE 7.3148" is a mismatch. Values stay
+  unattributed and are checked against both models only when both models are
+  named together (e.g., "respectively")
+- The row count is checked as the dataset size. Counts of a subset, such as
+  "the test set has 83 rows", are not compared with it
 - Values are read from sentences (first value within 40 characters after a
   label), markdown tables, and list items under a heading that names one
   kind
@@ -373,7 +381,9 @@ discusses the methodology and the results.
   > python -m pytest test/test_housing_data.py test/test_housing_models.py test/test_housing_eda.py test/test_housing_kernel.py test/test_housing_llm.py test/test_housing_agent.py test/test_housing_verify.py test/test_housing_eval.py
   ```
 
-- Expected result: `175 passed`
+- Expected result: `196 passed`. Without network access and without the
+  `data/` cache, `test_kernel_invocation` fails because it downloads the
+  UCI dataset
 - No test calls a language model or needs an API key. The agent tests use a
   scripted chat service; everything else (agent, automatic function
   invocation, plugin, models, trace, checks) is real code
@@ -387,8 +397,8 @@ discusses the methodology and the results.
   | `test_housing_models.py` | 17 | Training, metrics, reproducibility, CV, split stability, residuals, coefficients, importances, plots |
   | `test_housing_kernel.py` | 2 | Registration of the six functions, invocation on the UCI data |
   | `test_housing_llm.py` | 17 | Provider configuration, credentials, hidden keys, Groq request format |
-  | `test_housing_agent.py` | 43 | Tool selection, multi-step and parallel calls, complete analysis, errors, rejected calls, limits, caching, Part A grounding |
-  | `test_housing_verify.py` | 56 | Metric, explanation, permutation, and CV checks on real and synthetic answers |
+  | `test_housing_agent.py` | 46 | Tool selection, multi-step and parallel calls, complete analysis, errors, rejected calls, limits, caching, Part A grounding, full Groq tool names |
+  | `test_housing_verify.py` | 74 | Metric, explanation, permutation, and CV checks on real and synthetic answers, model attribution in sentences that name both models, subset row counts |
   | `test_housing_eval.py` | 7 | Replay of recorded live Groq answers |
 
 - `test/test_docker_template.py` builds the image and runs both notebooks
