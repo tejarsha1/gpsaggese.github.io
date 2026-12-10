@@ -18,8 +18,9 @@
 #
 # - This notebook analyzes the UCI Real Estate Valuation dataset with Python
 #   and scikit-learn, and then lets a Semantic Kernel agent answer questions
-#   about the same analysis. Every number in an agent answer comes from a
-#   Python function and is checked against Python.
+#   about the same analysis. Every number in an agent answer should come
+#   from a Python function. Part 9 checks the dataset facts, test metrics,
+#   coefficients, and importances against the function results.
 # - The pedagogical arc:
 #   - Load, validate, and preprocess the UCI dataset
 #   - Explore the data and its correlations

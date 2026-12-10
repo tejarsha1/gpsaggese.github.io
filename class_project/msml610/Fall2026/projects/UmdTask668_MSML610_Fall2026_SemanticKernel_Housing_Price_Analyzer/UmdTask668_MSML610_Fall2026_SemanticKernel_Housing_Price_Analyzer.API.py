@@ -93,7 +93,7 @@ except ImportError:
 # - The model never runs code. It asks the kernel to call a function, and the
 #   kernel runs it and returns the result.
 # - Here the plugin trains and explains two regression models. Every number
-#   in an answer comes from Python, not from the model's memory.
+#   in an answer should come from Python, not from the model's memory.
 
 # %% [markdown]
 # ## Cell 1.1: Load synthetic housing data

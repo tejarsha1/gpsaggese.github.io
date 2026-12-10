@@ -242,8 +242,9 @@ appear in the executed example notebook.
   cross-validation, and in 9 of 10 alternative splits, consistent with the
   non-linear price-distance relationship found in the exploration
 - Separating computation (Python) from orchestration (Semantic Kernel)
-  makes every number in an agent answer traceable to a function result and
-  checkable automatically
+  makes every function result visible in the execution trace, and the
+  dataset facts, test metrics, coefficients, and importances in an answer
+  are checked automatically
 
 ## Future Improvements
 
