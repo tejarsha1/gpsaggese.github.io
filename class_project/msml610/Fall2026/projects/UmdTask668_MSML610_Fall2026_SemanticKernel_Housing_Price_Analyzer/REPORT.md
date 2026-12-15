@@ -211,7 +211,7 @@ appear in the executed example notebook.
   `GROQ_API_KEY` (or a local Ollama server) and has not yet been run with
   the final code. The procedure is
   `python housing_agent.py "<request>"` for the example requests in the
-  README, recording for each request the functions called, the check
+  technical guide, recording for each request the functions called, the check
   statuses, and token use
 
 ## Limitations
