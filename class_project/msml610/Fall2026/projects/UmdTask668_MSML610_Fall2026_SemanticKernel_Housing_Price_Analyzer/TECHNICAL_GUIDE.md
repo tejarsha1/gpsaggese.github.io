@@ -13,6 +13,7 @@
 - [Execution Trace](#execution-trace)
 - [Metric and Explanation Checks](#metric-and-explanation-checks)
 - [Notebooks](#notebooks)
+- [Notebook Skills](#notebook-skills)
 - [Semantic Kernel Compared with LangChain and LangGraph](#semantic-kernel-compared-with-langchain-and-langgraph)
 - [Project Files](#project-files)
 - [Running the Project](#running-the-project)
@@ -312,6 +313,18 @@ discusses the methodology and the results.
 - Example figures are saved as JPEG at 72 dpi so that the notebook stays
   under the repository's 500 KB file limit
 
+## Notebook Skills
+
+- The conventions above come from `.claude/skills/notebook.rules.md`. After
+  writing the notebooks, we applied three course skills by following their
+  `SKILL.md` files:
+  - `notebook.lint_numbered_cells`: the cell numbers were already in order;
+    we renamed two helpers to match their cells (`cell3_1_answer_best_model()`
+    and the helper now named `example_cell7_1_create_service()`)
+  - `notebook.split_cells`: split one cell in each notebook that did two tasks
+  - `notebook.fix_logging`: checked the logging setup against the course
+    template; nothing needed to change
+
 ## Semantic Kernel Compared with LangChain and LangGraph
 
   | Aspect       | Semantic Kernel                                                     | LangChain                                              | LangGraph                                           |
@@ -363,6 +376,15 @@ discusses the methodology and the results.
   > python housing_kernel.py    # call plugin functions without a model
   > python housing_agent.py "Give me a complete housing analysis."
   ```
+
+- Example requests for the agent:
+  - "Analyze housing prices."
+  - "Which features have the strongest relationship with housing prices?"
+  - "Show me the correlation between distance to MRT and house price."
+  - "Compare Linear Regression and Random Forest."
+  - "Explain why Random Forest performs better."
+  - "Explain the most important housing price factors."
+  - "Give me a complete housing analysis."
 
 - Notebooks from a fresh kernel, without the browser:
 
