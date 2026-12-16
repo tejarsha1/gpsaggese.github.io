@@ -51,11 +51,11 @@ longitude. The target is the price per unit area.
 
 The agent sees six plugin functions: `dataset_summary`, `explore_data`,
 `analyze_correlations`, `compare_models`, `evaluate_models`, and
-`explain_models`. Each one wraps our Python analysis code. For a question about
-the data, the model calls only the functions it needs. For "Give me a complete
-housing analysis", it calls all six. Every call is recorded in an execution
-trace, and a check compares the dataset facts, test metrics, coefficients, and
-importances in the answer with the function results.
+`explain_models`. Each one wraps our Python analysis code. The instructions ask
+the model to call only the functions a question needs, and all six for "Give me
+a complete housing analysis". Every call is recorded in an execution trace, and
+a check compares the dataset facts, test metrics, coefficients, and importances
+in the answer with the function results.
 
 ## Results
 
@@ -68,8 +68,9 @@ sales in the test set:
 | Random Forest     |   3.9652 |    5.6705 |  0.8083 |
 
 Random Forest is better on this split. Five-fold cross-validation on the
-training data gives lower R² for both models (0.548 and 0.657), so this test
-split is a favorable one. Random Forest still has the lower test RMSE in 9 of 10
+training data gives lower R² for both models (0.548 for Linear Regression and
+0.657 for Random Forest), so this test split is a favorable one. Random Forest
+still has the lower test RMSE in 9 of 10
 different train/test splits. Distance to the nearest MRT station has the
 strongest correlation with price (Pearson -0.67) and the highest Random Forest
 importance. This is an association, not a cause.
