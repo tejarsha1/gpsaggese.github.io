@@ -21,6 +21,8 @@ appear in the executed example notebook.
 - [Limitations](#limitations)
 - [Conclusion](#conclusion)
 - [Future Improvements](#future-improvements)
+- [References](#references)
+- [AI Tools Used](#ai-tools-used)
 
 <!-- tocstop -->
 
@@ -40,8 +42,8 @@ appear in the executed example notebook.
 
 ## 2. Dataset
 
-- UCI Real Estate Valuation (id 477): 414 transactions in Sindian District,
-  New Taipei City, from August 2012 to July 2013
+- UCI Real Estate Valuation (id 477) [1], [2]: 414 transactions in Sindian
+  District, New Taipei City, from August 2012 to July 2013
 - Six features: transaction date (X1), house age (X2), distance to the
   nearest MRT station (X3), number of convenience stores (X4), latitude (X5),
   longitude (X6). Target: price per unit area (Y) in 10,000 New Taiwan
@@ -102,7 +104,8 @@ appear in the executed example notebook.
 ## 6. Machine-Learning Methodology
 
 - Models: Linear Regression (baseline, interpretable) and Random Forest
-  (100 trees, `random_state=42`; captures non-linearity and interactions)
+  (100 trees, `random_state=42`; captures non-linearity and interactions),
+  both from scikit-learn [3]
 - Protocol applied identically to both models:
   - One 80/20 split with `random_state=42` (331 training, 83 test rows).
     The test set is used only for final scores, residuals, and permutation
@@ -151,8 +154,8 @@ appear in the executed example notebook.
   about 111 km). Standardized coefficients (per standard deviation) make
   them comparable: MRT distance has the largest effect
 - **Impurity importance** measures how much the trees use a feature on the
-  training data; it favors continuous features. **Permutation importance**
-  measures the drop in test R² when a feature is shuffled
+  training data; it favors continuous features [4]. **Permutation
+  importance** measures the drop in test R² when a feature is shuffled [4]
 - Both importance measures rank MRT distance first by a wide margin
 - Convenience stores correlate with price (0.57) and have a sizable linear
   coefficient, but almost no Random Forest importance: the forest gets the
@@ -164,13 +167,13 @@ appear in the executed example notebook.
 
 - Part A modules (`housing_data`, `housing_eda`, `housing_models`) do all
   computation and have no dependency on Semantic Kernel
-- `HousingAnalysisPlugin` exposes six `@kernel_function`s that return the
-  JSON of Part A functions: `dataset_summary`, `explore_data`,
+- `HousingAnalysisPlugin` exposes six `@kernel_function`s [5] that return
+  the JSON of Part A functions: `dataset_summary`, `explore_data`,
   `analyze_correlations`, `compare_models`, `evaluate_models`,
   `explain_models`. The plugin caches data, models, and summaries per
   instance
-- `housing_agent` creates a `ChatCompletionAgent` with
-  `FunctionChoiceBehavior.Auto()` restricted to this plugin; the chat
+- `housing_agent` creates a `ChatCompletionAgent` [7] with
+  `FunctionChoiceBehavior.Auto()` [6] restricted to this plugin; the chat
   service is Groq or Ollama through the OpenAI connector (`housing_llm`)
 - A function invocation filter records every call in an `ExecutionTrace`;
   rejected calls are read from the conversation
@@ -182,13 +185,13 @@ appear in the executed example notebook.
 - The language model selects the functions. The code never hard-codes a
   sequence: for "Give me a complete housing analysis" the instructions name
   the six functions, and the model issues the calls; Semantic Kernel's
-  automatic invocation loop executes each call and returns its result
+  automatic invocation loop [6] executes each call and returns its result
 - A complete analysis therefore runs: dataset inspection → exploration
   (including validation results such as duplicates) → correlations → model
   training and test scores → evaluation (CV, residuals, stability) →
   feature explanation → final answer
-- With Groq's `openai/gpt-oss-120b`, which makes one call per request, this
-  takes six tool-calling requests plus one answer, within the limit of 8
+- With Groq's `openai/gpt-oss-120b` [8], which makes one call per request,
+  this takes six tool-calling requests plus one answer, within the limit of 8
 - Errors: a failing function (e.g., dataset download) is returned to the
   model as an error and recorded with status `error`; invalid calls are
   rejected and recorded; an empty prompt raises `ValueError`; LLM errors are
@@ -225,14 +228,14 @@ appear in the executed example notebook.
   unobserved confounder of MRT distance
 - **Collinear location features** make coefficients unstable and split
   importance
-- **Impurity importance** is biased toward continuous features; permutation
+- **Impurity importance** is biased toward continuous features [4]; permutation
   importance on 83 rows is noisy (MRT distance: 0.92 ± 0.12)
 - **No tuning**: both models are baselines
 - **Agent**: answers depend on the model and vary between runs; the check
   covers labeled dataset facts, test metrics, coefficients, and
   importances, not correlations, CV statistics, reasoning, or causal
-  wording. The Groq free plan (8,000 tokens per minute) can slow a complete
-  analysis
+  wording. The Groq free plan (8,000 tokens per minute [9]) can slow a
+  complete analysis
 
 ## Conclusion
 
@@ -256,3 +259,29 @@ appear in the executed example notebook.
 - Extend the answer check to correlations and cross-validation scores
 - A larger live evaluation of tool selection across models and repeated
   runs
+
+## References
+
+1. Yeh, I.-C. (2018). Real Estate Valuation [Dataset]. UCI Machine Learning
+   Repository. <https://doi.org/10.24432/C5J30W>
+2. Yeh, I.-C., and Hsu, T.-K. (2018). Building real estate valuation models
+   with comparative approach through case-based reasoning. _Applied Soft
+   Computing_, 65, 260-271. <https://doi.org/10.1016/j.asoc.2018.01.029>
+3. Pedregosa, F., et al. (2011). Scikit-learn: Machine Learning in Python.
+   _Journal of Machine Learning Research_, 12, 2825-2830.
+   <https://www.jmlr.org/papers/v12/pedregosa11a.html>
+4. scikit-learn. Permutation feature importance.
+   <https://scikit-learn.org/stable/modules/permutation_importance.html>
+5. Microsoft. Semantic Kernel: plugins.
+   <https://learn.microsoft.com/en-us/semantic-kernel/concepts/plugins/>
+6. Microsoft. Semantic Kernel: function calling with chat completion.
+   <https://learn.microsoft.com/en-us/semantic-kernel/concepts/ai-services/chat-completion/function-calling/>
+7. Microsoft. Semantic Kernel: `ChatCompletionAgent`.
+   <https://learn.microsoft.com/en-us/semantic-kernel/frameworks/agent/agent-types/chat-completion-agent>
+8. Groq. GPT-OSS 120B model.
+   <https://console.groq.com/docs/model/openai/gpt-oss-120b>
+9. Groq. Rate limits. <https://console.groq.com/docs/rate-limits>
+
+## AI Tools Used
+
+We used ChatGPT (OpenAI) and Claude Code (Anthropic) to assist with debugging and verification. We reviewed the suggestions and validated our results through testing and notebook execution.
